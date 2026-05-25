@@ -1,6 +1,7 @@
 from datetime import datetime
+from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StudentCreate(BaseModel):
@@ -9,10 +10,13 @@ class StudentCreate(BaseModel):
 
 
 class StudentRead(StudentCreate):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     created_at: datetime
 
 
 class StudentList(BaseModel):
     students: list[StudentRead]
-    total: int
+    next_cursor: Optional[str] = None
+    has_more: bool = False

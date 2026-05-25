@@ -1,41 +1,31 @@
-import json
-from datetime import datetime, timezone
-from pathlib import Path
-from threading import Lock
+from typing import Optional
 
-from app.schemas.student import StudentCreate, StudentRead
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-_DATA_FILE = Path(__file__).resolve().parents[2] / "data" / "students.json"
-_lock = Lock()
+from app.models.student import Student
+from app.schemas.student import StudentCreate
 
 
-def _load() -> list[dict]:
-    if not _DATA_FILE.exists():
-        return []
-    with _DATA_FILE.open() as f:
-        return json.load(f)
+def list_students(
+    db: Session, limit: int, after_id: Optional[int] = None
+) -> tuple[list[Student], bool]:
+    """Return up to ``limit`` students ordered by id, plus whether more remain.
+
+    ``after_id`` is the id from a decoded cursor; only rows after it are returned.
+    Fetches one extra row to detect a following page without a second query.
+    """
+    stmt = select(Student).order_by(Student.id)
+    if after_id is not None:
+        stmt = stmt.where(Student.id > after_id)
+    rows = list(db.scalars(stmt.limit(limit + 1)))
+    has_more = len(rows) > limit
+    return rows[:limit], has_more
 
 
-def _save(students: list[dict]) -> None:
-    _DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
-    with _DATA_FILE.open("w") as f:
-        json.dump(students, f, indent=2)
-
-
-def list_students() -> list[StudentRead]:
-    return [StudentRead(**s) for s in _load()]
-
-
-def create_student(payload: StudentCreate) -> StudentRead:
-    with _lock:
-        students = _load()
-        next_id = max((s["id"] for s in students), default=0) + 1
-        record = {
-            "id": next_id,
-            "name": payload.name,
-            "age": payload.age,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        students.append(record)
-        _save(students)
-        return StudentRead(**record)
+def create_student(db: Session, payload: StudentCreate) -> Student:
+    student = Student(name=payload.name, age=payload.age)
+    db.add(student)
+    db.commit()
+    db.refresh(student)
+    return student
